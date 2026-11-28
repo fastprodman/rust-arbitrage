@@ -1,15 +1,18 @@
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use axum::{
-    extract::{Path, State},
-    http::StatusCode,
-    Json,
+    Json, extract::{Path, Query, State}, http::StatusCode,
 };
 
 use crate::{
     api::state::ApiState, 
-    market::state::MarketState,
+    market::state::{MarketState, PriceLevel},
 };
+
+#[derive(Deserialize)]
+pub struct OrderBookQuery {
+    pub depth: Option<usize>
+}
 
 #[derive(Serialize)]
 pub struct OrderBookResponse {
@@ -26,17 +29,22 @@ pub struct PriceLevelResponse {
     pub quantity: String,
 }
 
-#[derive(Deserialize)]
-pub struct OrderBookQuery {
-    pub depth: Option<usize>,
+impl From<&PriceLevel> for PriceLevelResponse {
+    fn from(value: &PriceLevel) -> Self {
+        Self{
+            price: value.price.to_string(),
+            quantity: value.quantity.to_string(),
+        }
+    }
 }
 
 pub async fn get_coinbase_orderbook(
     State(state): State<ApiState>,
     Path(exchange): Path<String>,
+    Query(query):  Query<OrderBookQuery>,
 ) -> Result<Json<OrderBookResponse>, StatusCode> {
     let snapshot: Option<Arc<MarketState>> = match exchange.as_str() {
-        "coinbase" => state.coinbase.borrow().to_owned(),
+        "coinbase" => state.coinbase.borrow().as_ref().cloned(),
         _ => None,
     };
 
@@ -44,22 +52,14 @@ pub async fn get_coinbase_orderbook(
         return Err(StatusCode::SERVICE_UNAVAILABLE);
     };
 
+    let depth = query.depth.unwrap_or(20).clamp(1, 20);
+
     let order_book_response = OrderBookResponse{
         exchange: exchange,
         symbol: snapshot.symbol.clone(),
         age_ms: snapshot.received_at.elapsed().as_millis(),
-        bids: snapshot.bids.iter().map(|price_level|{
-            PriceLevelResponse{
-                price: price_level.price.to_string(),
-                quantity: price_level.quantity.to_string(),
-            }
-        }).collect(),
-        asks: snapshot.asks.iter().map(|price_level|{
-            PriceLevelResponse{
-                price: price_level.price.to_string(),
-                quantity: price_level.quantity.to_string(),
-            }
-        }).collect(),
+        bids: snapshot.bids.iter().take(depth).map(PriceLevelResponse::from).collect(),
+        asks: snapshot.asks.iter().map(PriceLevelResponse::from).collect(),
     };
 
     Ok(Json(order_book_response))
