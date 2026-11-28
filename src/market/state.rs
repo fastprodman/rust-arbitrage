@@ -1,7 +1,7 @@
 use rust_decimal::Decimal;
 use std::time::{Instant, Duration};
 
-use crate::market::quote::{self, Quote};
+use crate::market::quote::{Quote};
 
 #[derive(Clone)]
 pub struct MarketState {

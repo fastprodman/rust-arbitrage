@@ -1,6 +1,7 @@
 mod gateway;
 mod market;
 mod strategy;
+mod api;
 
 use rust_decimal::Decimal;
 
@@ -17,11 +18,6 @@ async fn main() -> anyhow::Result<()> {
         "BTC-USD".to_string(),
         20,
     );
-    let binance_gateway =
-        BinanceGateway::new(
-            binance_quote_processor,
-            "wss://stream.binance.com:9443/ws/btcusd@bookTicker".to_string(),
-        );
 
     let (coinbase_quote_processor, coinbase_res) =  BookProcessor::new(
         "BTC-USD".to_string(),

@@ -3,12 +3,13 @@ use crate::market::{
     book_update::{BookEvent, BookLevelUpdate, BookUpdate}, 
     processor::BookEventProcessor,
 };
+use std::time::{Duration, Instant};
+
 
 use anyhow::{bail, Context, Result};
 use futures_util::{SinkExt, StreamExt};
 use rust_decimal::Decimal;
 use serde::Deserialize;
-use std::time::Instant;
 use tokio_tungstenite::{
     connect_async,
     tungstenite::Message,
@@ -78,7 +79,7 @@ impl<T: BookEventProcessor> CoinbaseGateway<T> {
         }
     }
 
-    pub async fn run(mut self) -> Result<()> {
+    async fn run_connection(&mut self) -> Result<()> {
         let (mut ws, _) = connect_async(&self.coinbase_path).await?;
 
         let subscription = serde_json::json!({
@@ -101,16 +102,10 @@ impl<T: BookEventProcessor> CoinbaseGateway<T> {
         while let Some(result) = ws.next().await {
             match result? {
                 Message::Text(payload) => {
-                    let result = self.handle_payload(
+                    self.handle_payload(
                         payload.as_str(),
                         Instant::now(),
                     )?;
-
-                    if result == MessageProcessingResult::Proceed {
-                        continue;
-                    }
-
-                    // TODO: Reconcle
                 }
 
                 Message::Close(frame) => {
@@ -122,6 +117,35 @@ impl<T: BookEventProcessor> CoinbaseGateway<T> {
         }
 
         bail!("Coinbase stream ended")
+    }
+
+
+    pub async fn run(mut self) -> Result<()> {
+        let mut backoff = Duration::from_millis(500);
+
+        loop {
+            self.last_sequence_num = None;
+            self.book_processor.invalidate_book();
+
+            let started_at = Instant::now();
+
+            if let Err(err) = self.run_connection().await {
+                tracing::warn!(
+                    error = %err,
+                    "Coinbase connection failed"
+                );
+            }
+
+            self.book_processor.invalidate_book();
+
+            if started_at.elapsed() >= Duration::from_secs(30) {
+                backoff = Duration::from_millis(500);
+            }
+
+            tokio::time::sleep(backoff).await;
+
+            backoff = (backoff * 2).min(Duration::from_secs(10));
+        }
     }
 
     fn handle_payload(
