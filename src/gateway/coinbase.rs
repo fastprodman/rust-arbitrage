@@ -59,12 +59,6 @@ pub struct CoinbaseGateway<T: BookEventProcessor> {
     last_sequence_num: Option<u64>,
 }
 
-#[derive(PartialEq)]
-enum MessageProcessingResult {
-    Proceed,
-    Reconcile,
-}
-
 impl<T: BookEventProcessor> CoinbaseGateway<T> {
     pub fn new(
         book_processor: T,
@@ -152,7 +146,7 @@ impl<T: BookEventProcessor> CoinbaseGateway<T> {
         &mut self,
         payload: &str,
         received_at: Instant,
-    ) -> Result<MessageProcessingResult> {
+    ) -> Result<()> {
         let raw: serde_json::Value =
             serde_json::from_str(payload)
                 .context("Invalid Coinbase JSON")?;
@@ -166,17 +160,21 @@ impl<T: BookEventProcessor> CoinbaseGateway<T> {
         };
 
         if let Some(last_sequence_num) = self.last_sequence_num {
-            if sequence_num > (last_sequence_num + 1) {
+            if sequence_num <= last_sequence_num {
+                return Ok(());
+            };
+
+            if sequence_num != (last_sequence_num + 1) {
                 self.book_processor.invalidate_book();
 
-                return Ok(MessageProcessingResult::Reconcile);
+                bail!("Sequence missed, need to reconcile")
             }
         }
 
         self.last_sequence_num = Some(sequence_num);
 
         if raw.get("channel").and_then(|v| v.as_str()) != Some("l2_data") {
-            return Ok(MessageProcessingResult::Proceed);
+            return Ok(());
         }
 
         let parsed_message = serde_json::from_value::<CoinbaseL2Message>(raw)
@@ -193,7 +191,7 @@ impl<T: BookEventProcessor> CoinbaseGateway<T> {
             )?;
         }
 
-        Ok(MessageProcessingResult::Proceed)
+        Ok(())
     }
 }
 
