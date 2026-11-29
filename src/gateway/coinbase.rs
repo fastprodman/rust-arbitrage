@@ -14,6 +14,7 @@ use tokio_tungstenite::{
     connect_async,
     tungstenite::Message,
 };
+use tokio_util::sync::CancellationToken;
 
 
 #[derive(Deserialize)]
@@ -71,8 +72,19 @@ impl<T: BookEventProcessor> CoinbaseGateway<T> {
         }
     }
 
-    async fn run_connection(&mut self) -> Result<()> {
-        let (mut ws, _) = connect_async(&self.coinbase_path).await?;
+    async fn run_connection(
+        &mut self,
+        shutdown: &CancellationToken,
+    ) -> Result<()> {
+        let (mut ws, _) = tokio::select! {
+            _ = shutdown.cancelled() => {
+                return Ok(());
+            }
+
+            result = connect_async(&self.coinbase_path) => {
+                result?
+            }
+        };
 
         let subscription = serde_json::json!({
             "type": "subscribe",
@@ -92,13 +104,30 @@ impl<T: BookEventProcessor> CoinbaseGateway<T> {
             .await?;
 
         loop {
-            let message = tokio::time::timeout(
-                5 * Duration::from_secs(5), 
-                ws.next()
-            ).await
-                .context("timeout waiting coinbase message")?
-                .context("strean ended")?
-                .context("receiving coinbase message")?;
+            let message = tokio::select! {
+                biased;
+
+                _ = shutdown.cancelled() => {
+                    self.book_processor.invalidate_book();
+
+                    let _ = tokio::time::timeout(
+                        Duration::from_secs(2),
+                        ws.close(None),
+                    ).await;
+
+                    return Ok(());
+                }
+
+                result = tokio::time::timeout(
+                    Duration::from_secs(5),
+                    ws.next(),
+                ) => {
+                    result
+                        .context("Coinbase WebSocket read timeout")?
+                        .context("Coinbase WebSocket stream ended")?
+                        .context("Coinbase WebSocket receive failed")?
+                }
+            };
 
             match message {
                 Message::Text(payload) => {
@@ -118,32 +147,52 @@ impl<T: BookEventProcessor> CoinbaseGateway<T> {
     }
 
 
-    pub async fn run(mut self) -> Result<()> {
+    pub async fn run(
+        mut self,
+        shutdown: CancellationToken,
+    ) -> Result<()> {
         let mut backoff = Duration::from_millis(500);
 
-        loop {
+        while !shutdown.is_cancelled() {
             self.last_sequence_num = None;
             self.book_processor.invalidate_book();
 
             let started_at = Instant::now();
 
-            if let Err(err) = self.run_connection().await {
+            let result = self.run_connection(&shutdown).await;
+
+            self.book_processor.invalidate_book();
+
+            if shutdown.is_cancelled() {
+                break;
+            }
+
+            if let Err(err) = result {
                 tracing::warn!(
                     error = %err,
                     "Coinbase connection failed"
                 );
             }
 
-            self.book_processor.invalidate_book();
-
             if started_at.elapsed() >= Duration::from_secs(30) {
                 backoff = Duration::from_millis(500);
             }
 
-            tokio::time::sleep(backoff).await;
+            tokio::select! {
+                _ = shutdown.cancelled() => {
+                    break;
+                }
 
-            backoff = (backoff * 2).min(Duration::from_secs(10));
+                _ = tokio::time::sleep(backoff) => {}
+            }
+
+            backoff = (backoff * 2)
+                .min(Duration::from_secs(10));
         }
+
+        tracing::info!("Coinbase gateway stopped");
+
+        Ok(())
     }
 
     fn handle_payload(
