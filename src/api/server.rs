@@ -13,9 +13,9 @@ pub async fn run(
             get(get_orderbook),
         ).with_state(state);
 
-    let listener = TcpListener::bind(
-        "127.0.0.1:8080",
-    ).await?;
+    let bind_address = std::env::var("API_BIND_ADDR")
+        .unwrap_or_else(|_| "127.0.0.1:8080".to_owned());
+    let listener = TcpListener::bind(&bind_address).await?;
 
     axum::serve(listener, app)
     .with_graceful_shutdown(shutdown.cancelled_owned())

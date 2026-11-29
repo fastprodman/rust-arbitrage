@@ -1,0 +1,15 @@
+services:
+  server:
+    build: .
+    environment:
+      API_BIND_ADDR: 0.0.0.0:8080
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  viewer:
+    build: ./viewer
+    command: ["-listen", "0.0.0.0:8081", "-upstream", "http://server:8080"]
+    depends_on:
+      - server
+    ports:
+      - "127.0.0.1:8081:8081"

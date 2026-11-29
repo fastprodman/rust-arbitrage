@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Coinbase order book</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header>
+      <div><h1>Coinbase order book</h1><p>Live snapshots from rust-arbitrage</p></div>
+      <label>Depth per side <select id="depth"><option>5</option><option>10</option><option selected>20</option></select></label>
+    </header>
+    <p id="status" role="status">Connecting to the order-book API…</p>
+    <dl class="summary">
+      <div><dt>Symbol</dt><dd id="symbol">—</dd></div>
+      <div><dt>Best bid</dt><dd id="bid">—</dd></div>
+      <div><dt>Best ask</dt><dd id="ask">—</dd></div>
+      <div><dt>Spread</dt><dd id="spread">—</dd></div>
+      <div><dt>Book age at source</dt><dd id="age">—</dd></div>
+    </dl>
+    <div class="books">
+      <section class="side bid">
+        <h2>Bids</h2>
+        <table aria-label="Bids, highest price first">
+          <thead><tr><th scope="col">Price</th><th scope="col">Size</th><th scope="col">Cumulative size</th></tr></thead>
+          <tbody id="bids"></tbody>
+        </table>
+      </section>
+      <section class="side ask">
+        <h2>Asks</h2>
+        <table aria-label="Asks, lowest price first">
+          <thead><tr><th scope="col">Price</th><th scope="col">Size</th><th scope="col">Cumulative size</th></tr></thead>
+          <tbody id="asks"></tbody>
+        </table>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
