@@ -38,7 +38,7 @@ impl From<&PriceLevel> for PriceLevelResponse {
     }
 }
 
-pub async fn get_coinbase_orderbook(
+pub async fn get_orderbook(
     State(state): State<ApiState>,
     Path(exchange): Path<String>,
     Query(query):  Query<OrderBookQuery>,
