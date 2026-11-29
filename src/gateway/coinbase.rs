@@ -39,8 +39,6 @@ enum CoinbaseSide {
 
 #[derive(Deserialize)]
 struct CoinbaseL2Message {
-    channel: String,
-    sequence_num: u64,
     events: Vec<CoinbaseL2Event>
 }
 
@@ -93,8 +91,16 @@ impl<T: BookEventProcessor> CoinbaseGateway<T> {
         ws.send(Message::Text(heartbeat.to_string().into()))
             .await?;
 
-        while let Some(result) = ws.next().await {
-            match result? {
+        loop {
+            let message = tokio::time::timeout(
+                5 * Duration::from_secs(5), 
+                ws.next()
+            ).await
+                .context("timeout waiting coinbase message")?
+                .context("strean ended")?
+                .context("receiving coinbase message")?;
+
+            match message {
                 Message::Text(payload) => {
                     self.handle_payload(
                         payload.as_str(),
@@ -109,8 +115,6 @@ impl<T: BookEventProcessor> CoinbaseGateway<T> {
                 _ => {}
             }
         }
-
-        bail!("Coinbase stream ended")
     }
 
 
